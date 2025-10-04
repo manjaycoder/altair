@@ -1,4 +1,5 @@
 import { validOrigins } from 'altair-graphql-core/build/origins';
+import { EVENT_TYPES } from 'altair-graphql-core/build/oauth2';
 
 export const closeWindow = () => {
   try {
@@ -48,9 +49,14 @@ export const onMessage = (callback: (event: MessageEvent) => void) => {
     if (!isValidOpener(window.opener)) {
       return;
     }
-
-    if (!validOrigins.map((o) => new URL(o).origin).includes(event.origin)) {
-      return;
+    // Allow AUTHORIZATION_CODE messages from callback pages (they may originate
+    // from arbitrary hosts) so long as the message contains the expected type.
+    // For other messages, enforce the validOrigins whitelist.
+    const isAuthCodeMessage = event?.data?.type === EVENT_TYPES.AUTHORIZATION_CODE;
+    if (!isAuthCodeMessage) {
+      if (!validOrigins.map((o) => new URL(o).origin).includes(event.origin)) {
+        return;
+      }
     }
 
     callback(event);

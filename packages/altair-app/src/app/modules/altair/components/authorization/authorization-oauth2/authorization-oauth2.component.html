@@ -72,13 +72,28 @@
           nz-input
           formControlName="redirectUri"
           id="redirectUri"
-          class="input input--transparent"
+          class="input"
           autocomplete="off"
-          [readonly]="true"
         />
       </nz-form-control>
     </nz-form-item>
   }
+
+  <div *ngIf="isEnabledField('redirectUri')" class="mt-8">
+    <small>
+      Tip: You can provide a custom callback URL. For web-hosted callbacks, the
+      callback page should post the redirect URL back to Altair using
+      postMessage. Example snippet for your callback page:
+    </small>
+    <pre class="x-code">
+&lt;script&gt;
+  if (window.opener) {
+    window.opener.postMessage({ type: 'AUTHORIZATION_CODE', url: window.location.href }, window.location.origin);
+    window.close();
+  }
+&lt;/script&gt;
+    </pre>
+  </div>
   @if (isEnabledField('authorizationEndpoint')) {
     <nz-form-item>
       <nz-form-label nzRequired nzFor="authorizationEndpoint"

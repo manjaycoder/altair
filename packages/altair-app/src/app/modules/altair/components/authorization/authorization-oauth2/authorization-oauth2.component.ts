@@ -40,7 +40,7 @@ export class AuthorizationOauth2Component implements OnInit {
     type: OAuth2Type.AUTHORIZATION_CODE,
     clientId: '',
     clientSecret: '',
-    redirectUri: `${this.urlConfig.loginClient}/oauth2`,
+  redirectUri: `${this.urlConfig.loginClient}/oauth2`,
     authorizationEndpoint: '',
     tokenEndpoint: '',
     scopes: '',
@@ -163,24 +163,67 @@ export class AuthorizationOauth2Component implements OnInit {
     return new Promise<string>((resolve, reject) => {
       const listener = (message: MessageEvent) => {
         try {
-          if (new URL(message.origin).origin !== new URL(oauthWindowUrl).origin) {
+          // Accept messages from the oauth window origin (login client)
+          // and also from a custom redirectUri origin (when users host their own callback page)
+          const oauthWindowOrigin = new URL(oauthWindowUrl).origin;
+          let allowedOrigins = [oauthWindowOrigin];
+          try {
+            const redirectOrigin = new URL(oauth2Options.redirectUri).origin;
+            if (redirectOrigin && !allowedOrigins.includes(redirectOrigin)) {
+              allowedOrigins.push(redirectOrigin);
+            }
+          } catch {
+            // ignore invalid redirectUri values
+          }
+
+          if (!allowedOrigins.includes(new URL(message.origin).origin)) {
             return;
           }
 
           const type = message?.data?.type;
           switch (type) {
             case EVENT_TYPES.FRAME_READY:
-              popup.postMessage(
-                { type: EVENT_TYPES.ACTION, payload: oauth2Options },
-                oauthWindowUrl
-              );
+              // Only send ACTION to the official login client origin
+              if (message.origin === oauthWindowOrigin) {
+                popup.postMessage(
+                  { type: EVENT_TYPES.ACTION, payload: oauth2Options },
+                  oauthWindowUrl
+                );
+              }
               break;
             case EVENT_TYPES.AUTHORIZATION_CODE: {
-              const payload:
+              // If the message comes from the login client it will contain a payload
+              // with the code/state. If it comes from a custom redirect page it may
+              // instead post the redirect url; handle both cases.
+              let payload:
                 | AuthorizationRedirectResponse
-                | AuthorizationRedirectErrorResponse = message.data.payload;
+                | AuthorizationRedirectErrorResponse
+                | undefined = message.data.payload;
+
+              // If payload is absent but the redirect page posted a url, parse it
+              if (!payload && message.data?.url) {
+                try {
+                  const parsed = new URL(message.data.url);
+                  const obj = Object.fromEntries(parsed.searchParams.entries());
+                  if (obj.error) {
+                    payload = {
+                      error: obj.error,
+                      state: obj.state ?? '',
+                      error_description: obj.error_description,
+                      error_uri: obj.error_uri,
+                    } as AuthorizationRedirectErrorResponse;
+                  } else if (obj.code && obj.state) {
+                    payload = { code: obj.code, state: obj.state } as AuthorizationRedirectResponse;
+                  }
+                } catch (e) {
+                  // fall through and reject later
+                }
+              }
 
               window.removeEventListener('message', listener);
+              if (!payload) {
+                return reject(new Error('Invalid authorization response'));
+              }
               if ('error' in payload) {
                 return reject(new Error(payload.error_description ?? payload.error));
               }
